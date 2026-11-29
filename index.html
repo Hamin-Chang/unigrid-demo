@@ -126,7 +126,7 @@ td.bad{color:var(--ambt);font-weight:700}
 <aside class="side" aria-label="메뉴">
   <div class="brand"><i><svg width="16" height="16" viewBox="0 0 16 16"><path d="M9.2 1 3 9.2h4.2L6.6 15 13 6.6H8.7z" fill="#15171c"/></svg></i>UNIGRID</div>
   <button class="open" id="open">🗀&nbsp;&nbsp;계통 파일 열기</button>
-  <div class="casecard"><small>현재 케이스</small><b>ACDC_case24_MatACDC_24h</b><span class="chipk">AC/DC 혼합</span>
+  <div class="casecard"><small>현재 케이스</small><b id="f-case">–</b><span class="chipk" id="f-kind">–</span>
     <div class="facts"><div>AC 버스<b id="f-ac">–</b></div><div>DC 버스<b id="f-dc">–</b></div><div>baseMVA<b id="f-mva">–</b></div></div></div>
   <div class="sec">조류계산</div>
   <button class="nav" data-go="overview" data-group="result"><i>⌁</i>결과</button>
@@ -137,7 +137,7 @@ td.bad{color:var(--ambt);font-weight:700}
   <div class="sec">해석</div>
   <button class="nav" data-go="scenario"><i>⧉</i>시나리오</button>
   <button class="nav" data-go="curve"><i>▷</i>PV·QV 곡선</button>
-  <div class="filecard"><small>파일</small><div class="row"><button class="fbtn" id="export">⇪ 내보내기</button><button class="fbtn" id="xlsx">⊞ 엑셀 받기</button></div>
+  <div class="filecard"><small>파일</small><div class="row"><button class="fbtn" id="export">⇪ 내보내기</button><button class="fbtn" id="xlsx">⊞ <span id="xlsx-t">엑셀 받기</span></button></div>
     <div class="foot"><div class="theme" role="group" aria-label="화면 밝기"><button id="th-light" aria-label="밝은 화면">☀</button><button id="th-dark" aria-label="어두운 화면">☾</button></div>
     <button class="info" id="about">ⓘ 정보</button></div></div>
 </aside>
@@ -150,7 +150,7 @@ td.bad{color:var(--ambt);font-weight:700}
     <label class="pick" id="p-grid">표 <select id="dtab"></select></label>
     <label class="pick" id="p-bus">버스 <select id="bus"></select></label>
     <div class="pick" id="p-hour"><label for="hour">시간</label><button class="step" id="h-prev" aria-label="앞 시각">◀</button><select id="hour"></select><button class="step" id="h-next" aria-label="다음 시각">▶</button></div>
-    <div class="pick" id="p-method">해법 <b style="color:var(--text);font-size:14px;padding:4px 6px">Newton-Raphson</b></div>
+    <div class="pick" id="p-method">해법 <b id="f-method" style="color:var(--text);font-size:14px;padding:4px 6px">Newton-Raphson</b></div>
   </div>
   <div class="view" id="view"><p class="note">결과를 불러오는 중입니다…</p></div>
   <div class="status" id="status"></div>
@@ -160,6 +160,11 @@ td.bad{color:var(--ambt);font-weight:700}
   <div class="body" id="mbody"></div></div></div>
 
 <script>
+// 이 파일 하나가 **앱 화면이자 시연 사이트**다 (판 2.4 · 2026-11-29).
+//   앱(HOST) — 주소 끝에 ?host : 값은 앱이 `__load()` 로 넣고, 누른 것은 `unigrid:host:…` 로 앱에 알린다.
+//   사이트    — 옆의 data.json · detail.json · screens.json · scen.json 을 읽는다(앱이 미리 계산한 값).
+const HOST=new URLSearchParams(location.search).has('host'), hostSend=m=>console.log('unigrid:host:'+m);
+const WEB_OWNED=['overview','details','dynamic','dynamic-details','check'];   // 앱에서 이 화면들만 웹이 맡는다 — 나머지는 아직 Qt 화면
 let DATA=null, DET=null, JS=null, SCN=null;
 const ST={route:'overview', hour:0, bus:0, gtab:'volt', gsub:0, dtab:0, scen:0, rtab:'AC 결과', find:''};
 const ROUTES={overview:['조류계산','결과 개요'],details:['조류계산','결과 · 그래프와 표'],dynamic:['조류계산','결과 개요 · 다이나믹'],
@@ -204,7 +209,7 @@ function render(){
   // 제목 줄 · 메뉴 · 상태 줄
   $('crumb').textContent=ROUTES[r][0]; $('title').textContent=ROUTES[r][1]; document.title='UNIGRID 시연 — '+ROUTES[r][1];
   $('back').hidden=!r.endsWith('details');
-  $('p-hour').hidden=!['overview','details','check','dynamic-details'].includes(r);
+  $('p-hour').hidden=!['overview','details','check','dynamic-details'].includes(r)||DATA.n_t<2;
   $('p-bus').hidden=!(r==='dynamic-details'&&ST.gtab!=='freq'&&ST.gtab!=='topo');
   $('p-grid').hidden=r!=='data'; $('p-scen').hidden=r!=='scenario'; $('p-method').hidden=['data','curve'].includes(r);
   $('hour').value=ST.hour; $('bus').value=ST.bus; $('dtab').value=ST.dtab; $('scen').value=ST.scen;
@@ -214,13 +219,14 @@ function render(){
   for(const b of document.querySelectorAll('.mode button'))b.setAttribute('aria-pressed',b.dataset.mode===mode);
   document.querySelector('.mode').hidden=!group;
   status();
+  if(HOST)hostSend(`state:${ST.route}:${ST.hour}:${ST.bus}`);
 }
 function status(){
   const s=DATA.snap[ST.hour], n=s.n_v+s.n_l, f=DET.freq&&DET.freq.y?DET.freq.y[ST.hour]:null;
   $('status').innerHTML=`<span class="dot ${n?'':'ok'}">● ${n?'위반 '+n+'건':'위반 없음'}</span>
     <span>주파수<b>${f!=null?f.toFixed(2)+' Hz':'—'}</b></span><span>수렴<b style="color:var(--ok)">${s.conv?'성공':'실패'}</b></span>
     <span>반복<b>${s.iters??'—'}회</b></span><span>시각<b>${ST.hour+1} H</b></span>
-    <span class="demo">시연 — UNIGRID 앱이 미리 계산한 결과입니다. 계통 열기 · 다시 계산은 앱에서 합니다.</span>`;
+    ${HOST?'':'<span class="demo">시연 — UNIGRID 앱이 미리 계산한 결과입니다. 계통 열기 · 다시 계산은 앱에서 합니다.</span>'}`;
 }
 function detailsView(V,dyn){
   const tabs=dyn?[['vser','전압·위상'],['freq','주파수'],['topo','토폴로지']]:[['volt','전압·위상'],['flow','조류 (P·Q)'],['load','부하율'],['topo','토폴로지']];
@@ -287,6 +293,7 @@ function card(key){                        // 앱에서 개요 카드를 누르�
   if(key==='kdev')return sheet(H+'설비 한계',`<p>출력 한계에 닿은 발전기 <b>${s.n_gen_lim}</b>대 · 한계에 닿은 변환기 <b>${s.n_ic_lim}</b>대 (변환기 ${s.n_ic}대 중).</p>`,{small:true,link:['점검에서 보기 →',()=>go('check')]});
 }
 function line(a,b){
+  if(HOST)return hostSend(`line:${a}:${b}`);          // 앱에서는 앱의 24시간 창이 뜬다
   const rows=[];
   DET.hours.forEach((h,k)=>{const L=h.load;if(!L)return;const i=L.ends.findIndex(e=>(e[0]==a&&e[1]==b)||(e[0]==b&&e[1]==a));if(i>=0)rows.push([`${k+1} H`,L.y[i].toFixed(1)])});
   if(!rows.length)return sheet(`선로 ${a}–${b}`,'<p>이 선로는 부하율 결과가 없습니다 (변환기 · 3권선 지선이거나 정격이 없는 선로).</p>',{small:true});
@@ -334,8 +341,10 @@ function exportSheet(){
 }
 
 // ── 길 찾기 · 조작
-function go(r){if(!ROUTES[r])r='overview'; if(location.hash.slice(1)===r){ST.route=r;render()} else location.hash=r}
-addEventListener('hashchange',()=>{const r=location.hash.slice(1);ST.route=ROUTES[r]?r:'overview';closeSheet();render();scrollTo(0,0)});
+function go(r){if(!ROUTES[r])r='overview';
+  if(HOST&&!WEB_OWNED.includes(r))return hostSend('nav:'+r);      // 아직 Qt 가 맡은 화면 — 앱이 그 화면으로 바꾼다
+  if(location.hash.slice(1)===r){ST.route=r;render()} else location.hash=r}
+addEventListener('hashchange',()=>{if(!DATA)return;const r=location.hash.slice(1);ST.route=ROUTES[r]?r:'overview';closeSheet();render();scrollTo(0,0)});
 addEventListener('message',e=>{
   const m=e.data&&e.data.unigrid; if(typeof m!=='string')return; const p=m.split(':');
   if(p[0]==='time'){ST.hour=+p[1];closeSheet();go('overview');if(ST.route==='overview')render()}
@@ -352,15 +361,16 @@ $('back').onclick=()=>go(ST.route==='dynamic-details'?'dynamic':'overview');
 for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>go(b.dataset.go);
 $('mclose').onclick=closeSheet; $('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeSheet()});
 addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('export').onclick=exportSheet; $('xlsx').onclick=exportXlsx;
-$('open').onclick=()=>sheet('계통 파일 열기',`<p>이 페이지는 <b>시연</b>입니다. 계산 엔진이 없어서 새 계통을 열거나 다시 계산할 수 없고, UNIGRID 앱이 미리 계산해 둔 계통을 보여 줍니다.</p>
+$('export').onclick=()=>HOST?hostSend('export'):exportSheet(); $('xlsx').onclick=()=>HOST?hostSend('excel'):exportXlsx();
+$('open').onclick=()=>HOST?hostSend('open'):sheet('계통 파일 열기',`<p>이 페이지는 <b>시연</b>입니다. 계산 엔진이 없어서 새 계통을 열거나 다시 계산할 수 없고, UNIGRID 앱이 미리 계산해 둔 계통을 보여 줍니다.</p>
   <p>결과 개요 · 점검 · 그래프 · 계통 데이터 = <b>ACDC_case24_MatACDC_24h</b> (24시각)<br>시나리오 · 비교 = <b>ACDC_case24_MatACDC</b> (한 시각)<br>PV·QV 곡선 = <b>AConly_case14</b></p>
   <p>내 계통 파일(엑셀 · MATPOWER · PSS/E)을 열어 계산하려면 데스크톱 앱을 씁니다.</p>
   <p><a href="https://github.com/Hamin-Chang/unigrid-desktop" target="_blank" rel="noopener" style="color:inherit;font-weight:700">UNIGRID 데스크톱 앱 저장소 ↗</a></p>`,{small:true});
-$('about').onclick=()=>sheet('UNIGRID 시연',`<p>UNIGRID — AC/DC 통합 조류계산 데스크톱 앱 (판 ${esc(DET?DET.info.version:'')}) 의 결과 화면을 웹으로 옮긴 시연입니다.</p>
+$('about').onclick=()=>HOST?hostSend('about'):sheet('UNIGRID 시연',`<p>UNIGRID — AC/DC 통합 조류계산 데스크톱 앱 (판 ${esc(DET?DET.info.version:'')}) 의 결과 화면을 웹으로 옮긴 시연입니다.</p>
   <p>화면 안의 카드 · 그래프는 앱과 <b>같은 코드</b>로 그립니다. 계산은 이 페이지에서 하지 않고, 앱이 미리 계산한 값을 읽습니다.</p>
   <p>그래프 — Apache ECharts 5.5.0 (Apache License 2.0)</p>`,{small:true});
 function theme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('unigrid-theme',t)}catch(e){}
+  if(HOST)hostSend('theme:'+t);
   $('th-light').setAttribute('aria-pressed',t==='light');$('th-dark').setAttribute('aria-pressed',t==='dark');render()}
 $('th-light').onclick=()=>theme('light'); $('th-dark').onclick=()=>theme('dark');
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(!document.documentElement.dataset.theme)render()});
@@ -440,16 +450,31 @@ const ch=chart('p');ch.setOption({animationDuration:1200,legend:{type:'scroll',t
      label:{formatter:'코 끝 '+V.nose_MW.toFixed(1)+' MW',color:C.muted},data:[{xAxis:V.load_MW[k]}]}}])});
 stop('p');`;
 
-Promise.all(['data.json','detail.json','screens.json','scen.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw 0;return r.json()}))).then(([d,det,j,sc])=>{
+function boot(d,det,j,sc,st){
   DATA=d;DET=det;JS=j;SCN=sc;
-  $('f-ac').textContent=det.info.n_ac; $('f-dc').textContent=det.info.n_dc; $('f-mva').textContent=det.info.baseMVA;
+  const I=det.info; $('f-ac').textContent=I.n_ac; $('f-dc').textContent=I.n_dc; $('f-mva').textContent=I.baseMVA;
+  $('f-case').textContent=I.case||''; $('f-kind').textContent=I.kind||''; $('f-method').textContent=I.method||'Newton-Raphson';
   $('hour').innerHTML=Array.from({length:d.n_t},(_,k)=>`<option value="${k}">${k+1} H</option>`).join('');
   $('bus').innerHTML=det.buses.map((b,i)=>`<option value="${i}">${esc(b)}</option>`).join('');
   $('dtab').innerHTML=det.grids.map((g,i)=>`<option value="${i}">${esc(g.label)}</option>`).join('');
-  $('scen').innerHTML=sc.scen.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');
-  let t=null;try{t=localStorage.getItem('unigrid-theme')}catch(e){}
-  if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;
+  $('scen').innerHTML=sc?sc.scen.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join(''):'';
+  if(st){document.documentElement.dataset.theme=st.dark?'dark':'light'; ST.hour=Math.min(st.hour||0,d.n_t-1); ST.bus=st.bus||0; ST.find='';
+    ST.route=WEB_OWNED.includes(st.route)?st.route:'overview'; history.replaceState(null,'','#'+ST.route)}
+  else{let t=null;try{t=localStorage.getItem('unigrid-theme')}catch(e){}
+    if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;
+    const r=location.hash.slice(1); ST.route=ROUTES[r]?r:'overview'}
   const dk=darkNow();$('th-light').setAttribute('aria-pressed',!dk);$('th-dark').setAttribute('aria-pressed',dk);
-  const r=location.hash.slice(1); ST.route=ROUTES[r]?r:'overview'; render();
-}).catch(()=>{$('view').innerHTML='<p class="note">결과 파일을 읽지 못했습니다. 페이지를 새로 고쳐 주세요.</p>'});
+  closeSheet(); render();
+}
+if(HOST){
+  $('xlsx-t').textContent='엑셀로 만들기';
+  window.__load=p=>boot(p.data,p.det,p.js,null,p.state);
+  window.__goto=st=>{if(!DATA)return; const dk=!!st.dark; if(darkNow()!==dk){document.documentElement.dataset.theme=dk?'dark':'light';
+      $('th-light').setAttribute('aria-pressed',!dk);$('th-dark').setAttribute('aria-pressed',dk)}
+    ST.hour=Math.min(st.hour||0,DATA.n_t-1); ST.bus=st.bus||0; ST.route=WEB_OWNED.includes(st.route)?st.route:'overview';
+    history.replaceState(null,'','#'+ST.route); closeSheet(); render()};
+  hostSend('ready');
+}else Promise.all(['data.json','detail.json','screens.json','scen.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw 0;return r.json()})))
+  .then(([d,det,j,sc])=>boot(d,det,j,sc,null))
+  .catch(()=>{$('view').innerHTML='<p class="note">결과 파일을 읽지 못했습니다. 페이지를 새로 고쳐 주세요.</p>'});
 </script></body></html>
